@@ -1,7 +1,7 @@
 'use client'
 import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts'
+import { BarChart, Bar, Cell, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts'
 import { fetchAPI } from '../lib/api'
 import { useTenant } from '../lib/TenantContext'
 import CampoAnalisi from './CampoAnalisi'
@@ -20,6 +20,17 @@ const RUOLO = { POR: '#EAB308', DIF: '#3B82F6', CEN: '#22C55E', ATT: '#EF4444' }
 const ORDINE_RUOLO = { POR: 0, DIF: 1, CEN: 2, ATT: 3 }
 const FILTRI = [['tutte', 'Tutte'], ['casa', 'Casa'], ['trasferta', 'Trasferta'], ['ultime5', 'Ultime 5']]
 const MIN_90 = 180            // per 90': il migliore si calcola solo su chi ha giocato almeno questi minuti
+// Andamento: "Corsa" = dati fisici Veo partita per partita (non e' un evento)
+const CORSA = 'corsa'
+const VOCI_CORSA = [
+  { label: 'Km', val: i => i.km },
+  { label: "Km / 90'", val: i => i.km != null && i.minuti ? +(i.km * 90 / i.minuti).toFixed(2) : null },
+  { label: 'Sprint', val: i => i.sprint },
+  { label: 'Alta intensità', val: i => i.alta_intensita },
+  { label: 'Vel. max', val: i => i.vel_max },
+]
+const DURATA_MIN = 95         // durata di riferimento di una partita (minuti) per i minuti attesi dalla distinta
+const PARZIALE_MIN = 10       // dati fisici parziali: minuti Veo sotto quelli attesi di almeno tanti minuti
 const MESI = ['gen', 'feb', 'mar', 'apr', 'mag', 'giu', 'lug', 'ago', 'set', 'ott', 'nov', 'dic']
 const cognome = nome => { const w = (nome || '').split(' '); return w.length > 1 ? w.slice(0, -1).join(' ') : w[0] }
 const dec = (x, k = 1) => x == null ? null : Number(x).toFixed(k).replace('.', ',')
@@ -257,7 +268,7 @@ function Scheda({ g, tenant, catParam, scelte, colonne, eventi, righe, tagLabel,
         </div>
       )}
       {tab === 'campo' && tipo && (
-        <CampoGiocatori gg={[g]} tipo={tipo} setTipo={setTipo} tipi={suoi} {...{ tenant, catParam, scelte, colonne, tagLabel, n, noi }} />
+        <CampoGiocatori gg={[g]} tipo={tipo === CORSA ? suoi[0] : tipo} setTipo={setTipo} tipi={suoi} {...{ tenant, catParam, scelte, colonne, tagLabel, n, noi }} />
       )}
       {tab === 'andamento' && tipo && (
         <Andamento g={g} tipo={tipo} setTipo={setTipo} tipi={suoi} {...{ tenant, catParam, scelte, colonne, tagLabel }} />
@@ -292,20 +303,29 @@ function CampoGiocatori({ gg, tipo, setTipo, tipi, tenant, catParam, scelte, col
 function Andamento({ g, tipo, setTipo, tipi, tenant, catParam, scelte, colonne, tagLabel }) {
   const [dati, setDati] = useState({ data: [], partite_giocatore: {} })
   const [voce, setVoce] = useState(null)
-  const [per90, setPer90] = useState(false)
+  const [per90Scelto, setPer90] = useState(false)
+  const corsa = tipo === CORSA
+  const per90 = per90Scelto && !corsa           // la corsa ha gia' la sua voce Km / 90'
   useEffect(() => {
     setVoce(null)
-    fetchAPI(`/v2/analytics/${tenant}/conteggi?event_type=${encodeURIComponent(tipo)}&giocatore=${encodeURIComponent(g.nome_norm)}${catParam}`)
+    // corsa: i dati fisici arrivano con partite_giocatore (qualunque evento va bene per la richiesta)
+    const et = corsa ? (tipi[0] || 'passaggi') : tipo
+    fetchAPI(`/v2/analytics/${tenant}/conteggi?event_type=${encodeURIComponent(et)}&giocatore=${encodeURIComponent(g.nome_norm)}${catParam}`)
       .then(r => setDati({ data: r.data || [], partite_giocatore: r.partite_giocatore || {} })).catch(() => {})
   }, [tipo, g.nome_norm])
-  const voci = [{ label: 'Tot', filtro: null }, ...colonne(tipo).filter(c => c.filtro)]
+  const info = mn => dati.partite_giocatore[mn] || {}
+  const voci = corsa ? VOCI_CORSA : [{ label: 'Tot', filtro: null }, ...colonne(tipo).filter(c => c.filtro)]
     .filter(c => !c.filtro || dati.data.some(r => c.filtro.valori.some(v => r.conteggi[`${c.filtro.nome}=${v}`])))
   const scelta = voci.find(c => c.label === voce) || voci[0]
-  const conta = (mn, c) => dati.data.filter(r => r.match_name === mn)
+  const conta = (mn, c) => c.val ? (c.val(info(mn)) ?? 0) : dati.data.filter(r => r.match_name === mn)
     .reduce((s, r) => s + (c.filtro ? c.filtro.valori.reduce((t, v) => t + (r.conteggi[`${c.filtro.nome}=${v}`] || 0), 0) : r.totale), 0)
-  const info = mn => dati.partite_giocatore[mn] || {}
   const giocata = mn => info(mn).minuti || info(mn).entra != null
   const mostra = (mn, x) => per90 ? (info(mn).minuti ? +(x * 90 / info(mn).minuti).toFixed(1) : 0) : x
+  // dati fisici parziali: i minuti di Veo sono molto sotto quelli della distinta (Veo non ha letto il suo numero per un tratto)
+  const parziale = mn => { const i = info(mn); if (i.minuti == null || i.entra == null) return false
+    const fine = i.esce ?? DURATA_MIN, atteso = fine - (i.titolare ? 0 : i.entra); return i.minuti < atteso - PARZIALE_MIN }
+  const titolo = corsa ? 'Corsa' : etichetta(tagLabel(tipo))
+  const fmt = x => typeof x === 'number' && !Number.isInteger(x) ? String(x).replace('.', ',') : x
   const nome = p => `${p.casa ? '' : '@ '}${etichetta(p.avversario)} ${data(p.date)}`
   const grafico = scelte.map(p => ({ partita: nome(p), valore: giocata(p.match_name) ? mostra(p.match_name, conta(p.match_name, scelta)) : null }))
   const minutiPartita = mn => { const i = info(mn); return i.titolare === false ? `entrato ${i.entra}'` : i.esce != null ? `uscito ${i.esce}'` : '' }
@@ -314,12 +334,13 @@ function Andamento({ g, tipo, setTipo, tipi, tenant, catParam, scelte, colonne, 
     <div>
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 12, alignItems: 'center' }}>
         {tipi.map(et => <button key={et} onClick={() => setTipo(et)} style={{ ...chip, ...(tipo === et ? chipAttivo : {}) }}>{etichetta(tagLabel(et))}</button>)}
-        <div style={{ ...segmento, marginLeft: 'auto' }}>
+        <button onClick={() => setTipo(CORSA)} style={{ ...chip, ...(corsa ? chipAttivo : {}) }}>Corsa</button>
+        {!corsa && <div style={{ ...segmento, marginLeft: 'auto' }}>
           {[[false, 'Totali'], [true, "Per 90'"]].map(([k, l]) => <div key={l} onClick={() => setPer90(k)} style={{ ...voceSeg, ...(per90 === k ? segAttivo : {}) }}>{l}</div>)}
-        </div>
+        </div>}
       </div>
       <div style={{ fontSize: 13, color: 'var(--text-muted)', marginBottom: 4 }}>
-        {etichetta(tagLabel(tipo))}{scelta?.filtro ? ` · ${scelta.label}` : ''}{per90 ? " (per 90')" : ''} — partita per partita
+        {titolo}{scelta?.filtro || corsa ? ` · ${scelta.label}` : ''}{per90 ? " (per 90')" : ''} — partita per partita
       </div>
       <ResponsiveContainer width="100%" height={240}>
         <BarChart data={grafico} margin={{ top: 5, right: 10, left: 0, bottom: 55 }} barCategoryGap="25%">
@@ -327,7 +348,9 @@ function Andamento({ g, tipo, setTipo, tipi, tenant, catParam, scelte, colonne, 
           <XAxis dataKey="partita" tick={{ fill: '#7A8BA8', fontSize: 11 }} angle={-30} textAnchor="end" interval={0} />
           <YAxis tick={{ fill: '#7A8BA8', fontSize: 11 }} />
           <Tooltip contentStyle={{ background: '#0F1729', border: '1px solid rgba(255,255,255,0.1)' }} />
-          <Bar dataKey="valore" name={g.player} fill={NOI} radius={[3, 3, 0, 0]} isAnimationActive={false} />
+          <Bar dataKey="valore" name={g.player} fill={NOI} radius={[3, 3, 0, 0]} isAnimationActive={false}>
+            {scelte.map(p => <Cell key={p.match_name} fill={NOI} fillOpacity={corsa && parziale(p.match_name) ? 0.35 : 1} />)}
+          </Bar>
         </BarChart>
       </ResponsiveContainer>
       <div style={{ overflowX: 'auto' }}>
@@ -348,10 +371,12 @@ function Andamento({ g, tipo, setTipo, tipi, tenant, catParam, scelte, colonne, 
                 <tr key={p.match_name} style={{ opacity: ok ? 1 : 0.4 }}>
                   <td style={{ ...td, textAlign: 'left', color: 'var(--text-muted)' }}>{data(p.date)}</td>
                   <td style={{ ...td, textAlign: 'left' }}><Link href={`/partita/${p.match_name}?tenant=${tenant}`} style={{ color: 'var(--text)' }}>{p.casa ? '' : '@ '}{etichetta(p.avversario)}</Link></td>
-                  <td style={td}>{ok ? <>{info(p.match_name).minuti ?? '·'}<small style={{ color: 'var(--text-muted)', marginLeft: 4 }}>{minutiPartita(p.match_name)}</small></> : 'non giocata'}</td>
+                  <td style={td}>{ok ? <>{info(p.match_name).minuti ?? '·'}<small style={{ color: 'var(--text-muted)', marginLeft: 4 }}>{minutiPartita(p.match_name)}</small>
+                    {parziale(p.match_name) && <span title="Dati fisici parziali: Veo non ha letto il suo numero di maglia per un tratto della partita (minuti, km e sprint sono sottostimati)"
+                      style={{ color: '#F59E0B', marginLeft: 6, cursor: 'help' }}>⚠</span>}</> : 'non giocata'}</td>
                   {voci.map(c => {
                     const x = mostra(p.match_name, conta(p.match_name, c))
-                    return <td key={c.label} style={{ ...td, fontWeight: scelta?.label === c.label ? 700 : 400, color: scelta?.label === c.label ? NOI : 'var(--text)' }}>{ok ? (per90 ? String(x).replace('.', ',') : x) : '·'}</td>
+                    return <td key={c.label} style={{ ...td, fontWeight: scelta?.label === c.label ? 700 : 400, color: scelta?.label === c.label ? NOI : 'var(--text)' }}>{ok ? fmt(x) : '·'}</td>
                   })}
                 </tr>
               )
@@ -359,7 +384,10 @@ function Andamento({ g, tipo, setTipo, tipi, tenant, catParam, scelte, colonne, 
           </tbody>
         </table>
       </div>
-      <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 10 }}>Clic su una colonna = quella voce nel grafico; clic su una partita = la sua pagina.</div>
+      <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 10 }}>
+        Clic su una colonna = quella voce nel grafico; clic su una partita = la sua pagina.
+        {corsa && <> Corsa = dati fisici di Veo. <span style={{ color: '#F59E0B' }}>⚠</span> e barra chiara = dati parziali (minuti Veo molto sotto quelli della distinta).</>}
+      </div>
     </div>
   )
 }

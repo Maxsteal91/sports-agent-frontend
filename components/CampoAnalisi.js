@@ -34,7 +34,7 @@ const COLORI_GIOCATORI = ['#FFFFFF', '#FDE047', '#4ADE80']
 const tinta = l => l?.tinta || l?.colore
 export default function CampoAnalisi({ eventi, tipi, tipo, onTipo, nomeTipo, lati: latiSquadre, colonne = [], direzione,
                                       filtriExtra, sostituto, caricamento, latoNostro = 0, giocatori, giocatoriIniziali,
-                                      affiancati = false }) {
+                                      affiancati = false, conMenu = false }) {
   // affiancati: i lati sono gia' dei giocatori (es. confronto della stagione) -> un campo per ciascuno
   const [scelti, setScelti] = useState(giocatoriIniziali || [])
   useEffect(() => { setScelti(giocatoriIniziali || []); setLato(null) }, [JSON.stringify(giocatoriIniziali || [])])
@@ -151,7 +151,8 @@ export default function CampoAnalisi({ eventi, tipi, tipo, onTipo, nomeTipo, lat
       {/* barra: evento e tempo ("cosa guardo"); squadre nelle etichette d'attacco, punti / heatmap sotto il campo */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 12 }}>
         {/* con giocatori scelti si cambia evento dalla striscia di riepilogo: il menu non serve */}
-        {!scelti.length && !affiancati && <div ref={menuRef} style={{ position: 'relative' }}>
+        {/* conMenu: anche nel confronto affiancato (es. partite), dove non c'e' la striscia dei giocatori */}
+        {!scelti.length && (!affiancati || conMenu) && <div ref={menuRef} style={{ position: 'relative' }}>
           <button onClick={() => setMenu(m => !m)} style={{ ...selettore }}>
             {etichetta(nomeTipo(tipo))} <span style={{ color: 'var(--text-muted)' }}>▾</span>
           </button>
@@ -281,7 +282,7 @@ export default function CampoAnalisi({ eventi, tipi, tipo, onTipo, nomeTipo, lat
             </div>
           )}
           <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 8 }}>
-            Un campo per giocatore, stesso evento e stessa scala. Clic su una voce della tabella = solo quei punti in tutti i campi; il valore più alto in grassetto.
+            Un campo ciascuno, stesso evento e stessa scala. Clic su una voce della tabella = solo quei punti in tutti i campi; il valore più alto in grassetto.
           </div>
         </div>
       ) : (
