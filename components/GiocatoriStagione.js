@@ -1,7 +1,7 @@
 'use client'
 import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
-import { BarChart, Bar, Cell, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts'
+import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts'
 import { fetchAPI } from '../lib/api'
 import { useTenant } from '../lib/TenantContext'
 import CampoAnalisi from './CampoAnalisi'
@@ -29,8 +29,6 @@ const VOCI_CORSA = [
   { label: 'Alta intensità', val: i => i.alta_intensita },
   { label: 'Vel. max', val: i => i.vel_max },
 ]
-const DURATA_MIN = 95         // durata di riferimento di una partita (minuti) per i minuti attesi dalla distinta
-const PARZIALE_MIN = 10       // dati fisici parziali: minuti Veo sotto quelli attesi di almeno tanti minuti
 const MESI = ['gen', 'feb', 'mar', 'apr', 'mag', 'giu', 'lug', 'ago', 'set', 'ott', 'nov', 'dic']
 const cognome = nome => { const w = (nome || '').split(' '); return w.length > 1 ? w.slice(0, -1).join(' ') : w[0] }
 const dec = (x, k = 1) => x == null ? null : Number(x).toFixed(k).replace('.', ',')
@@ -69,7 +67,8 @@ export default function GiocatoriStagione({ tenant, categoria, partite, noi, sce
       .then(r => setRighe((r.data || []).filter(p => (p.team || '').toLowerCase() === n))).catch(() => setRighe([]))
   }, [tenant, listaPartite, n, categoria])
 
-  const minuti = p => p.performance?.minuti || 0
+  // minuti giocati dalla distinta (Veo dove manca); i minuti di Veo servono solo per il km/90'
+  const minuti = p => p.minuti_giocati ?? p.performance?.minuti ?? 0
   const val = (p, et, nome) => Number(p.events?.[et]?.[nome] ?? 0)
   const mostra = (p, v) => per90 ? (minuti(p) ? (v * 90 / minuti(p)) : 0) : v
   const eventi = tagVisibili([...new Set(righe.flatMap(p => Object.keys(p.events || {})))]).filter(et => (colConfig[et] || []).some(c => c.visibile))
@@ -163,7 +162,7 @@ export default function GiocatoriStagione({ tenant, categoria, partite, noi, sce
                     return <td key={et + c.nome} style={{ ...td, ...(k === 0 ? sep : {}), color: top ? 'var(--primary)' : v ? 'var(--text)' : 'var(--text-muted)',
                       fontWeight: top ? 700 : 400 }}>{fmt(v)}</td>
                   }))}
-                  <td style={{ ...td, ...sep }}>{pf.distanza_km != null ? (per90 ? fmt(mostra(p, pf.distanza_km)) : dec(pf.distanza_km)) : '·'}</td>
+                  <td style={{ ...td, ...sep }}>{pf.distanza_km != null ? (per90 ? fmt(pf.minuti ? pf.distanza_km * 90 / pf.minuti : 0) : dec(pf.distanza_km)) : '·'}</td>
                   <td style={td}>{dec(pf.velocita_massima_kmh) ?? '·'}</td>
                 </tr>
               )
@@ -215,7 +214,7 @@ function Scheda({ g, tenant, catParam, scelte, colonne, eventi, righe, tagLabel,
       </div>
       {pf.minuti && (
         <div style={{ display: 'flex', gap: 22, flexWrap: 'wrap', padding: '10px 4px', margin: '8px 0', borderTop: '1px solid var(--border)', borderBottom: '1px solid var(--border)' }}>
-          {[['Minuti', min ? `${min}'` : null], ['Km', dec(pf.distanza_km)], ["Km / 90'", pf.distanza_km != null && min ? (pf.distanza_km * 90 / min).toFixed(1).replace('.', ',') : null],
+          {[['Minuti', min ? `${min}'` : null], ['Km', dec(pf.distanza_km)], ["Km / 90'", pf.distanza_km != null && pf.minuti ? (pf.distanza_km * 90 / pf.minuti).toFixed(1).replace('.', ',') : null],
             ['Vel. media', pf.velocita_media_kmh != null ? `${dec(pf.velocita_media_kmh)} km/h` : null], ['Vel. massima', pf.velocita_massima_kmh != null ? `${dec(pf.velocita_massima_kmh)} km/h` : null],
             ['Sprint', pf.sprint], ['Alta intensità', pf.corse_alta_intensita]].filter(([, v]) => v != null).map(([k, v]) => (
             <div key={k}><div style={kpiLab}>{k}</div><b style={{ fontSize: 15, color: 'var(--text)' }}>{v}</b></div>
@@ -319,11 +318,9 @@ function Andamento({ g, tipo, setTipo, tipi, tenant, catParam, scelte, colonne, 
   const scelta = voci.find(c => c.label === voce) || voci[0]
   const conta = (mn, c) => c.val ? (c.val(info(mn)) ?? 0) : dati.data.filter(r => r.match_name === mn)
     .reduce((s, r) => s + (c.filtro ? c.filtro.valori.reduce((t, v) => t + (r.conteggi[`${c.filtro.nome}=${v}`] || 0), 0) : r.totale), 0)
-  const giocata = mn => info(mn).minuti || info(mn).entra != null
-  const mostra = (mn, x) => per90 ? (info(mn).minuti ? +(x * 90 / info(mn).minuti).toFixed(1) : 0) : x
-  // dati fisici parziali: i minuti di Veo sono molto sotto quelli della distinta (Veo non ha letto il suo numero per un tratto)
-  const parziale = mn => { const i = info(mn); if (i.minuti == null || i.entra == null) return false
-    const fine = i.esce ?? DURATA_MIN, atteso = fine - (i.titolare ? 0 : i.entra); return i.minuti < atteso - PARZIALE_MIN }
+  const giocati = mn => info(mn).minuti_giocati ?? info(mn).minuti        // distinta (Veo dove manca)
+  const giocata = mn => giocati(mn) || info(mn).entra != null
+  const mostra = (mn, x) => per90 ? (giocati(mn) ? +(x * 90 / giocati(mn)).toFixed(1) : 0) : x
   const titolo = corsa ? 'Corsa' : etichetta(tagLabel(tipo))
   const fmt = x => typeof x === 'number' && !Number.isInteger(x) ? String(x).replace('.', ',') : x
   const nome = p => `${p.casa ? '' : '@ '}${etichetta(p.avversario)} ${data(p.date)}`
@@ -348,9 +345,7 @@ function Andamento({ g, tipo, setTipo, tipi, tenant, catParam, scelte, colonne, 
           <XAxis dataKey="partita" tick={{ fill: '#7A8BA8', fontSize: 11 }} angle={-30} textAnchor="end" interval={0} />
           <YAxis tick={{ fill: '#7A8BA8', fontSize: 11 }} />
           <Tooltip contentStyle={{ background: '#0F1729', border: '1px solid rgba(255,255,255,0.1)' }} />
-          <Bar dataKey="valore" name={g.player} fill={NOI} radius={[3, 3, 0, 0]} isAnimationActive={false}>
-            {scelte.map(p => <Cell key={p.match_name} fill={NOI} fillOpacity={corsa && parziale(p.match_name) ? 0.35 : 1} />)}
-          </Bar>
+          <Bar dataKey="valore" name={g.player} fill={NOI} radius={[3, 3, 0, 0]} isAnimationActive={false} />
         </BarChart>
       </ResponsiveContainer>
       <div style={{ overflowX: 'auto' }}>
@@ -371,9 +366,7 @@ function Andamento({ g, tipo, setTipo, tipi, tenant, catParam, scelte, colonne, 
                 <tr key={p.match_name} style={{ opacity: ok ? 1 : 0.4 }}>
                   <td style={{ ...td, textAlign: 'left', color: 'var(--text-muted)' }}>{data(p.date)}</td>
                   <td style={{ ...td, textAlign: 'left' }}><Link href={`/partita/${p.match_name}?tenant=${tenant}`} style={{ color: 'var(--text)' }}>{p.casa ? '' : '@ '}{etichetta(p.avversario)}</Link></td>
-                  <td style={td}>{ok ? <>{info(p.match_name).minuti ?? '·'}<small style={{ color: 'var(--text-muted)', marginLeft: 4 }}>{minutiPartita(p.match_name)}</small>
-                    {parziale(p.match_name) && <span title="Dati fisici parziali: Veo non ha letto il suo numero di maglia per un tratto della partita (minuti, km e sprint sono sottostimati)"
-                      style={{ color: '#F59E0B', marginLeft: 6, cursor: 'help' }}>⚠</span>}</> : 'non giocata'}</td>
+                  <td style={td}>{ok ? <>{giocati(p.match_name) ?? '·'}<small style={{ color: 'var(--text-muted)', marginLeft: 4 }}>{minutiPartita(p.match_name)}</small></> : 'non giocata'}</td>
                   {voci.map(c => {
                     const x = mostra(p.match_name, conta(p.match_name, c))
                     return <td key={c.label} style={{ ...td, fontWeight: scelta?.label === c.label ? 700 : 400, color: scelta?.label === c.label ? NOI : 'var(--text)' }}>{ok ? fmt(x) : '·'}</td>
@@ -386,7 +379,7 @@ function Andamento({ g, tipo, setTipo, tipi, tenant, catParam, scelte, colonne, 
       </div>
       <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 10 }}>
         Clic su una colonna = quella voce nel grafico; clic su una partita = la sua pagina.
-        {corsa && <> Corsa = dati fisici di Veo. <span style={{ color: '#F59E0B' }}>⚠</span> e barra chiara = dati parziali (minuti Veo molto sotto quelli della distinta).</>}
+        Min = minuti giocati dalla distinta.{corsa && <> Corsa = dati fisici di Veo; il km/90' usa i minuti di Veo (km e minuti mancano insieme quando Veo non legge il numero).</>}
       </div>
     </div>
   )

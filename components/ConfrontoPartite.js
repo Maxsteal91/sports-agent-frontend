@@ -118,13 +118,14 @@ function TabellaGiocatori({ partite, gioc, tipi, tipo, setTipo, tagLabel, nome }
   const vista = corsa ? CORSA : tipo
   const setVista = k => { if (k === CORSA) setCorsa(true); else { setCorsa(false); setTipo(k) } }
   const colonneP = corsa
-    ? [['Min', x => x.performance?.minuti], ['Km', x => dec1(x.performance?.distanza_km)], ['Sprint', x => x.performance?.sprint], ['Vel. max', x => dec1(x.performance?.velocita_massima_kmh)]]
-    : [['Min', x => x.performance?.minuti], [etichetta(tagLabel(tipo)), x => x.events?.[tipo]?.totale || null, true], ['Km', x => dec1(x.performance?.distanza_km)]]
+    ? [['Min', x => x.minuti_giocati ?? x.performance?.minuti], ['Km', x => dec1(x.performance?.distanza_km)], ['Sprint', x => x.performance?.sprint], ['Vel. max', x => dec1(x.performance?.velocita_massima_kmh)]]
+    : [['Min', x => x.minuti_giocati ?? x.performance?.minuti], [etichetta(tagLabel(tipo)), x => x.events?.[tipo]?.totale || null, true], ['Km', x => dec1(x.performance?.distanza_km)]]
   const nomi = {}
   for (const p of partite) for (const x of gioc[p.match_name] || []) if (x.nome_norm && /[A-Z]/.test(x.nome_norm)) nomi[x.nome_norm] = x.player
   const di = (mn, k) => (gioc[mn] || []).find(x => x.nome_norm === k)
-  const ordine = Object.keys(nomi).sort((a, b) => partite.reduce((s, p) => s + Number(di(p.match_name, b)?.performance?.minuti || 0), 0)
-    - partite.reduce((s, p) => s + Number(di(p.match_name, a)?.performance?.minuti || 0), 0))
+  const giocati = x => Number(x?.minuti_giocati ?? x?.performance?.minuti ?? 0)
+  const ordine = Object.keys(nomi).sort((a, b) => partite.reduce((s, p) => s + giocati(di(p.match_name, b)), 0)
+    - partite.reduce((s, p) => s + giocati(di(p.match_name, a)), 0))
   const th = { fontSize: 10.5, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em', fontWeight: 500, padding: '5px 8px', textAlign: 'right' }
   const td = { padding: '6px 8px', textAlign: 'right', borderTop: '1px solid rgba(255,255,255,0.05)' }
   const sep = { borderLeft: '1px solid var(--border)' }
@@ -165,7 +166,7 @@ function TabellaGiocatori({ partite, gioc, tipi, tipo, setTipo, tagLabel, nome }
           </tbody>
         </table>
       </div>
-      <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 10 }}>Minuti, km, sprint e velocità dai dati fisici Veo; l'evento (o la Corsa) si sceglie sopra.</div>
+      <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 10 }}>Minuti dalla distinta; km, sprint e velocità dai dati fisici Veo; l'evento (o la Corsa) si sceglie sopra.</div>
     </div>
   )
 }

@@ -53,7 +53,7 @@ export default function GiocatoriPartita({ tenant, matchName, squadre, nostra = 
   const ordinate = [...righe].sort((a, b) => ordine
     ? val(b, ordine.et, ordine.nome) - val(a, ordine.et, ordine.nome)
     : (ORDINE_RUOLO[info[a.nome_norm]?.ruolo] ?? 9) - (ORDINE_RUOLO[info[b.nome_norm]?.ruolo] ?? 9)
-      || (info[b.nome_norm]?.performance?.minuti ?? 0) - (info[a.nome_norm]?.performance?.minuti ?? 0))
+      || (info[b.nome_norm]?.minuti_giocati ?? info[b.nome_norm]?.performance?.minuti ?? 0) - (info[a.nome_norm]?.minuti_giocati ?? info[a.nome_norm]?.performance?.minuti ?? 0))
   const conFisico = base.some(p => p.performance)
 
   if (scheda) {
@@ -131,7 +131,7 @@ export default function GiocatoriPartita({ tenant, matchName, squadre, nostra = 
                     {i.ruolo && <span style={{ ...badge, background: `${RUOLO[i.ruolo]}22`, color: RUOLO[i.ruolo] }}>{i.ruolo}</span>}
                     <b>{i.numero}</b> {p.player}
                   </td>
-                  {conFisico && <td style={{ ...td, ...sep }}>{pf?.minuti ?? '·'}</td>}
+                  {conFisico && <td style={{ ...td, ...sep }}>{i.minuti_giocati ?? pf?.minuti ?? '·'}</td>}
                   {eventi.flatMap(et => colonne(et).map((c, k) => {
                     const v = val(p, et, c.nome), top = v > 0 && v === massimo[`${et}|${c.nome}`]
                     return <td key={et + c.nome} style={{ ...td, ...(k === 0 ? sep : {}), color: top ? 'var(--primary)' : v ? 'var(--text)' : 'var(--text-muted)',
@@ -157,7 +157,8 @@ export default function GiocatoriPartita({ tenant, matchName, squadre, nostra = 
 // quota della squadra, 1° e 2° tempo, "di cui" (voci di Admin); clic su una riga = il Campo di quell'evento.
 // Campo: i suoi punti della partita (mappa della partita filtrata su di lui)
 function Scheda({ p, info, squadra, colore, eventi, colonne, nomeTipo, tempo, onIndietro, tenant, matchName, team, direzione }) {
-  const pf = info.performance, min = pf?.minuti || 0
+  // minuti giocati dalla distinta (Veo dove manca); km/90' sui minuti di Veo (km e minuti Veo mancano insieme)
+  const pf = info.performance, min = info.minuti_giocati ?? pf?.minuti ?? 0
   const [tab, setTab] = useState(() => daIndirizzo('st') === 'campo' ? 'campo' : 'sintesi')
   const [tipo, setTipo] = useState(null)
   const [tempi, setTempi] = useState([{}, {}])          // eventi del giocatore nel 1° e nel 2° tempo
@@ -187,7 +188,7 @@ function Scheda({ p, info, squadra, colore, eventi, colonne, nomeTipo, tempo, on
       </div>
       {pf && (
         <div style={{ display: 'flex', gap: 22, flexWrap: 'wrap', padding: '10px 4px', margin: '8px 0', borderTop: '1px solid var(--border)', borderBottom: '1px solid var(--border)' }}>
-          {[['Minuti', min ? `${min}'` : null], ['Km', dec(pf.distanza_km)], ["Km / 90'", pf.distanza_km != null && min ? dec(pf.distanza_km * 90 / min) : null],
+          {[['Minuti', min ? `${min}'` : null], ['Km', dec(pf.distanza_km)], ["Km / 90'", pf.distanza_km != null && pf.minuti ? dec(pf.distanza_km * 90 / pf.minuti) : null],
             ['Vel. media', pf.velocita_media_kmh != null ? `${dec(pf.velocita_media_kmh)} km/h` : null],
             ['Vel. massima', pf.velocita_massima_kmh != null ? `${dec(pf.velocita_massima_kmh)} km/h` : null],
             ['Sprint', pf.sprint], ['Alta intensità', pf.corse_alta_intensita]].filter(([, v]) => v != null).map(([k, v]) => (
